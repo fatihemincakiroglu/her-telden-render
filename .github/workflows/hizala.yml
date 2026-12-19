@@ -1,0 +1,29 @@
+name: Hizala (altyazi-ses kesin zamanlama)
+
+# veri/<KOD>/ses16.wav + veri/<KOD>/kelime.json -> veri/<KOD>/kelime_hizali.json (MMS forced alignment)
+on:
+  workflow_dispatch:
+    inputs:
+      kod:
+        required: true
+
+permissions:
+  contents: write
+
+jobs:
+  hizala:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: Kur
+        run: pip install -q torch torchaudio --index-url https://download.pytorch.org/whl/cpu && pip install -q soundfile
+      - name: Hizala
+        run: python hizalama/hizala.py veri/${{ inputs.kod }}/ses16.wav veri/${{ inputs.kod }}/kelime.json veri/${{ inputs.kod }}/kelime_hizali.json
+      - name: Kaydet
+        run: |
+          git config user.name "her-telden-bot"; git config user.email "her-telden-bot@users.noreply.github.com"
+          git add veri/${{ inputs.kod }}/kelime_hizali.json
+          git commit -m "hizalama: ${{ inputs.kod }}" && git push
