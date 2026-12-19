@@ -1,0 +1,37 @@
+name: Birlestir 3D (parcalardan)
+
+# Farkli calistirmalardaki parca-* artifact'lerini toplayip tek mp4 yapar ve render3d Release'ine yukler.
+on:
+  workflow_dispatch:
+    inputs:
+      kod:
+        required: true
+      runlar:
+        description: "Calistirma kimlikleri (virgulle)"
+        required: true
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  birlestir:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Parcalari topla, birlestir, yukle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg > /dev/null
+          mkdir -p parca
+          for r in $(echo "${{ inputs.runlar }}" | tr ',' ' '); do
+            gh run download "$r" -p 'parca-*' -D indir_$r || true
+            find indir_$r -name 'p_*.mp4' -exec cp -n {} parca/ \;
+          done
+          ls parca
+          for f in $(ls parca/p_*.mp4 | sort); do echo "file '$PWD/$f'"; done > liste.txt
+          ffmpeg -loglevel error -y -f concat -safe 0 -i liste.txt -c copy "${{ inputs.kod }}_3d_ham.mp4"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 "${{ inputs.kod }}_3d_ham.mp4"
+          gh release view render3d > /dev/null 2>&1 || gh release create render3d --title "3D ham renderler" --notes "Sessiz, altyazisiz 3D goruntuler (kurgu oncesi)."
+          gh release upload render3d "${{ inputs.kod }}_3d_ham.mp4" --clobber

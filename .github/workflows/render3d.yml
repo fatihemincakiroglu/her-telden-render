@@ -1,0 +1,142 @@
+name: Render 3D (paralel)
+
+# Kullanim: Actions > Render 3D > Run workflow  (kod: TV1, son_kare: 951, parca: 16)
+# Her parca kendi kare araligini isler ve kisa bir mp4 parcasi uretir; sonra parcalar birlestirilip
+# "render3d" Release'ine <KOD>_3d_ham.mp4 olarak yuklenir (sessiz, altyazisiz ham goruntu).
+on:
+  workflow_dispatch:
+    inputs:
+      kod:
+        description: "Sahne kodu (sahneler/<KOD>.py)"
+        required: true
+      son_kare:
+        description: "Son kare numarasi (0'dan baslar)"
+        required: true
+      parca:
+        description: "Paralel is sayisi"
+        default: "16"
+      cozunurluk:
+        description: "GENxYUK"
+        default: "720x1280"
+      fps:
+        description: "Kare hizi"
+        default: "30"
+      secili:
+        description: "Sadece bu parcalar (orn. 6,11); bos = hepsi. Doluysa birlestirme yapilmaz."
+        default: ""
+      araliklar:
+        description: "Duzeltme modu: sadece bu kare araliklari (orn. 627-671,867-951) -> <KOD>_duzeltme.zip"
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  plan:
+    runs-on: ubuntu-latest
+    outputs:
+      liste: ${{ steps.p.outputs.liste }}
+    steps:
+      - id: p
+        run: python3 -c "import json; s='${{ inputs.secili }}'.strip(); print('liste=' + json.dumps([int(x) for x in s.split(',')] if s else list(range(int('${{ inputs.parca }}')))))" >> "$GITHUB_OUTPUT"
+
+  render:
+    needs: plan
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      max-parallel: 20
+      matrix:
+        i: ${{ fromJSON(needs.plan.outputs.liste) }}
+    env:
+      HER3D_VARLIK: /home/runner/varlik3d
+      VARLIK_INDIR: /home/runner/varlik_indir
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - uses: actions/cache@v4
+        with:
+          path: |
+            /home/runner/varlik_indir
+            ~/.cache/pip
+          key: varlik3d-v2
+      - name: Sistem kutuphaneleri
+        run: sudo apt-get update -q && sudo apt-get install -y -q ffmpeg libxrender1 libxi6 libxkbcommon0 libsm6 libgl1 libegl1 > /dev/null
+      - name: Blender + varliklar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: bash kur3d.sh
+      - name: Kareleri isle
+        env:
+          COZ: ${{ inputs.cozunurluk }}
+        run: |
+          if [ -n "${{ inputs.araliklar }}" ]; then
+            L=$(python3 -c "
+          r=[];[r.extend(range(int(a),int(b)+1)) for a,b in (x.split('-') for x in '${{ inputs.araliklar }}'.split(','))]
+          P=int('${{ inputs.parca }}');I=int('${{ matrix.i }}');print(','.join(map(str,r[I::P])))")
+            echo "kareler $L"
+            python render.py "${{ inputs.kod }}" kontrol "$L" kareler "${COZ%x*}" "${COZ#*x}" 2>&1 | grep -E "KARE|Error|Traceback" || true
+            mkdir -p parca && cp kareler/*.jpg parca/
+            exit 0
+          fi
+          N=${{ inputs.son_kare }}; P=${{ inputs.parca }}; I=${{ matrix.i }}
+          A=$(( (N + 1) * I / P )); B=$(( (N + 1) * (I + 1) / P - 1 ))
+          echo "kareler $A-$B"
+          python render.py "${{ inputs.kod }}" $A $B kareler "${COZ%x*}" "${COZ#*x}" 2>&1 | grep -E "KARE|Error|Traceback|line [0-9]" || true
+          ls kareler | wc -l
+          mkdir -p parca
+          ffmpeg -loglevel error -y -framerate ${{ inputs.fps }} -start_number $A -i kareler/k_%05d.jpg \
+            -frames:v $(( B - A + 1 )) -c:v libx264 -crf 15 -preset medium -pix_fmt yuv420p \
+            parca/p_$(printf %03d $I).mp4
+      - uses: actions/upload-artifact@v4
+        with:
+          name: parca-${{ matrix.i }}
+          path: parca
+          retention-days: 1
+          compression-level: 0
+
+  duzeltme:
+    needs: render
+    if: inputs.araliklar != ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: kareler
+          pattern: parca-*
+          merge-multiple: true
+      - name: Zip ve yukle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          ls kareler | wc -l
+          (cd kareler && zip -q -0 ../${{ inputs.kod }}_duzeltme.zip *.jpg)
+          gh release view render3d > /dev/null 2>&1 || gh release create render3d --title "3D ham renderler" --notes "-"
+          gh release upload render3d ${{ inputs.kod }}_duzeltme.zip --clobber
+
+  birlestir:
+    needs: render
+    if: inputs.secili == '' && inputs.araliklar == ''
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/download-artifact@v4
+        with:
+          path: parca
+          pattern: parca-*
+          merge-multiple: true
+      - name: Birlestir ve yukle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          sudo apt-get update -q && sudo apt-get install -y -q ffmpeg > /dev/null
+          ls parca
+          for f in $(ls parca/p_*.mp4 | sort); do echo "file '$PWD/$f'"; done > liste.txt
+          ffmpeg -loglevel error -y -f concat -safe 0 -i liste.txt -c copy "${{ inputs.kod }}_3d_ham.mp4"
+          ffprobe -v error -show_entries format=duration -of csv=p=0 "${{ inputs.kod }}_3d_ham.mp4"
+          gh release view render3d > /dev/null 2>&1 || gh release create render3d --title "3D ham renderler" --notes "Sessiz, altyazisiz 3D goruntuler (kurgu oncesi)."
+          gh release upload render3d "${{ inputs.kod }}_3d_ham.mp4" --clobber

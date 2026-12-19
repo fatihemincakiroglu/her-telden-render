@@ -1,0 +1,42 @@
+name: Varliklar (ucretsiz 3D paketlerini indir)
+
+# Poly Haven, ambientCG, Kenney, Quaternius (hepsi CC0) -> "varliklar" Release'ine kaynak basina zip
+on:
+  workflow_dispatch:
+    inputs:
+      sadece:
+        description: "Sadece bu kaynaklar (polyhaven,ambientcg,kenney,quaternius); bos = hepsi"
+        default: ""
+
+permissions:
+  contents: write
+
+jobs:
+  indir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.13"
+      - name: Indir
+        run: |
+          pip install -q requests gdown
+          SADECE='${{ inputs.sadece }}' python varlik_indir.py cikis
+          du -sh cikis/* || true
+      - name: Release'e yukle
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+        run: |
+          gh release view varliklar > /dev/null 2>&1 || gh release create varliklar --title "Ucretsiz 3D varliklar (CC0)" --notes "Poly Haven, ambientCG, Kenney, Quaternius - CC0"
+          cd cikis
+          for k in */; do k=${k%/}; [ -z "$(ls -A $k)" ] && continue; zip -q -r -0 ../$k.zip $k; done
+          cd ..
+          ls -la *.zip
+          for z in *.zip; do
+            boyut=$(stat -c %s "$z")
+            if [ "$boyut" -gt 1900000000 ]; then split -b 1900m -d "$z" "$z.part"; rm "$z"; fi
+          done
+          gh release upload varliklar *.zip* cikis/rapor.json --clobber
