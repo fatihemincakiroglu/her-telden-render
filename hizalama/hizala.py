@@ -3,6 +3,7 @@ Model: torchaudio MMS_FA (Meta MMS, çok dilli, CTC). Kullanım: python hizala.p
 kelime.json biçimi: [{"w": [[kelime, bas, bit], ...]}, ...] — sadece kelimeler kullanılır, zamanlar yeniden ölçülür."""
 import sys, json, re
 import torch, torchaudio
+import soundfile as sf
 
 ses, giris, cikis = sys.argv[1:4]
 seg = json.load(open(giris))
@@ -18,7 +19,8 @@ def norm(w):
 bundle = torchaudio.pipelines.MMS_FA
 model = bundle.get_model(with_star=False).eval()
 tok = bundle.get_tokenizer(); aligner = bundle.get_aligner()
-wav, sr = torchaudio.load(ses)
+y, sr = sf.read(ses, dtype='float32', always_2d=True)
+wav = torch.from_numpy(y.T.copy())
 wav = torchaudio.functional.resample(wav.mean(0, keepdim=True), sr, bundle.sample_rate)
 nk = [norm(w) for w in kelimeler]
 idx = [i for i, n in enumerate(nk) if n]
