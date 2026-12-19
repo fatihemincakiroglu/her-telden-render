@@ -11,7 +11,21 @@ kelimeler = [w[0] for s in seg for w in s['w']]
 TR = str.maketrans({'ç': 'c', 'ğ': 'g', 'ı': 'i', 'ö': 'o', 'ş': 's', 'ü': 'u', 'â': 'a', 'î': 'i', 'û': 'u', 'İ': 'i', 'I': 'i'})
 
 
+BIR = ['', 'bir', 'iki', 'uc', 'dort', 'bes', 'alti', 'yedi', 'sekiz', 'dokuz']
+ON = ['', 'on', 'yirmi', 'otuz', 'kirk', 'elli', 'altmis', 'yetmis', 'seksen', 'doksan']
+
+
+def sayi(n):
+    n = int(n)
+    if n == 0: return 'sifir'
+    s = ''
+    if n >= 1000: s += ('' if n // 1000 == 1 else sayi(n // 1000)) + 'bin'; n %= 1000
+    if n >= 100: s += ('' if n // 100 == 1 else BIR[n // 100]) + 'yuz'; n %= 100
+    return s + ON[n // 10] + BIR[n % 10]
+
+
 def norm(w):
+    w = re.sub(r'\d+', lambda m: sayi(m.group()), w)
     w = w.replace('İ', 'i').replace('I', 'ı').lower().translate(TR)
     return re.sub(r"[^a-z']", '', w)
 
