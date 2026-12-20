@@ -1,0 +1,57 @@
+# Bu iş akışı herkese açık depoda ÇALIŞIR (GitHub Actions dakikaları ücretsiz); kod ve veri özel
+# her-telden-otomasyon deposundan OTOMASYON_TOKEN ile çekilir. Bu depoda gizli bilgi yoktur.
+name: Stüdyo - Telegram araçları (fikir, rapor)
+
+# Telegram botu (Supabase) tetikler: /fikir, /rapor. Hepsi ücretsiz (Gemini ücretsiz katman + kendi grafiğimiz).
+on:
+  workflow_dispatch:
+    inputs:
+      is:
+        description: "fikir | rapor | yukselen | trend | takvim"
+        required: true
+      arg:
+        description: "Konu (fikir için)"
+        required: false
+        default: ""
+
+permissions:
+  contents: read
+  actions: write     # "şimdi paylaş" kuyruk iş akışını başlatır
+
+env:
+  TZ: Europe/Istanbul
+  GH_REPO: fatihemincakiroglu/her-telden-otomasyon   # gh komutları (video Release'leri) özel depoda
+  HT_VERI_REPO: fatihemincakiroglu/her-telden-otomasyon
+  HT_IS_REPO: ${{ github.repository }}
+  HT_W: ${{ github.workspace }}/uretim/sevimli2d
+  HT_W3D: ${{ github.workspace }}/uretim/3d
+  HER_LOGO: ${{ github.workspace }}/uretim/ref/logo.png
+
+jobs:
+  arac:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: fatihemincakiroglu/her-telden-otomasyon
+          token: ${{ secrets.OTOMASYON_TOKEN }}
+          sparse-checkout: |
+            uretim
+            kuyruk
+            rapor
+      - name: Kurulum
+        run: |
+          mkdir -p ~/.fonts && cp uretim/fontlar/*.ttf ~/.fonts/ && fc-cache -f >/dev/null
+          pip install -q cairocffi numpy scipy pillow requests
+      - name: Çalıştır
+        env:
+          HT_ANAHTAR: ${{ secrets.HT_ANAHTAR }}
+          GEMINI_API_KEY: ${{ secrets.GEMINI_API_KEY }}
+          GH_TOKEN: ${{ secrets.OTOMASYON_TOKEN }}
+          HT_IS_TOKEN: ${{ github.token }}
+          IS: ${{ inputs.is }}
+          ARG: ${{ inputs.arg }}
+        run: |
+          case "$IS" in fikir|rapor|yukselen|trend|takvim) ;; *) echo "bilinmeyen iş"; exit 1;; esac
+          python uretim/studyo/arac.py "$IS" "$ARG"

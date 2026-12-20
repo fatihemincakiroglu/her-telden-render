@@ -1,0 +1,80 @@
+# Bu iş akışı herkese açık depoda ÇALIŞIR (GitHub Actions dakikaları ücretsiz); kod ve veri özel
+# her-telden-otomasyon deposundan OTOMASYON_TOKEN ile çekilir. Bu depoda gizli bilgi yoktur.
+name: Kuyruk (paylasim komutlari)
+
+on:
+  schedule:
+    - cron: "40 * * * *"   # her saat :40 (UTC) - zamani gelen komutlar
+  workflow_dispatch:
+
+concurrency:
+  group: yayin
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TZ: Europe/Istanbul
+  GH_REPO: fatihemincakiroglu/her-telden-otomasyon   # gh komutları (video Release'leri) özel depoda
+  HT_VERI_REPO: fatihemincakiroglu/her-telden-otomasyon
+  HT_IS_REPO: ${{ github.repository }}
+
+jobs:
+  calistir:
+    runs-on: ubuntu-latest
+    timeout-minutes: 55
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: fatihemincakiroglu/her-telden-otomasyon
+          token: ${{ secrets.OTOMASYON_TOKEN }}
+      - name: Vakti gelen komut var mi
+        id: kontrol
+        run: |
+          if python3 bulut.py bekleyen; then echo "var=1" >> "$GITHUB_OUTPUT"; else echo "var=0" >> "$GITHUB_OUTPUT"; fi
+      - if: steps.kontrol.outputs.var == '1'
+        uses: ./.github/actions/hazirlik
+      - name: Komutlari calistir
+        if: steps.kontrol.outputs.var == '1'
+        env:
+          GH_TOKEN: ${{ secrets.OTOMASYON_TOKEN }}
+          KASA_ANAHTARI: ${{ secrets.KASA_ANAHTARI }}
+          YT_TOKEN: ${{ secrets.YT_TOKEN }}
+          META_TOKEN: ${{ secrets.META_TOKEN }}
+          AYARLAR: ${{ secrets.AYARLAR }}
+          TIKTOK_TOKEN: ${{ secrets.TIKTOK_TOKEN }}
+          SMTP_KULLANICI: ${{ vars.SMTP_KULLANICI || 'info@fatihemincakiroglu.com' }}
+          SMTP_SIFRE: ${{ secrets.SMTP_SIFRE }}
+          MAIL_ALICI: ${{ vars.MAIL_ALICI || 'info@fatihemincakiroglu.com' }}
+          HT_ANAHTAR: ${{ secrets.HT_ANAHTAR }}
+        run: |
+          python kasa_ac_kapat.py ac
+          python bulut.py kuyruk || true
+          python kasa_ac_kapat.py kapat
+          python uyari.py || true
+          python izleme.py hatalar || true
+      - name: Sonuclari kaydet
+        if: steps.kontrol.outputs.var == '1'
+        run: bash .github/kaydet.sh "kuyruk - komutlar islendi"
+      - name: Panel senkronu (her calismada)
+        env:
+          HT_ANAHTAR: ${{ secrets.HT_ANAHTAR }}
+        run: |
+          python3 -c "import requests" 2>/dev/null || pip install -q requests
+          python3 izleme.py senk || true
+      - name: Cokme uyarisi
+        if: failure()
+        env:
+          SMTP_KULLANICI: ${{ vars.SMTP_KULLANICI || 'info@fatihemincakiroglu.com' }}
+          SMTP_SIFRE: ${{ secrets.SMTP_SIFRE }}
+          MAIL_ALICI: ${{ vars.MAIL_ALICI || 'info@fatihemincakiroglu.com' }}
+        run: |
+          python3 uyari.py --cokme
+          HT_ANAHTAR="${{ secrets.HT_ANAHTAR }}" python3 izleme.py cokme kuyruk "${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}" || true
+      - name: Hızla yükselen video uyarısı
+        env:
+          HT_ANAHTAR: ${{ secrets.HT_ANAHTAR }}
+        run: |
+          pip install -q cairocffi pillow 2>/dev/null || true
+          python3 uretim/studyo/arac.py yukselen || true

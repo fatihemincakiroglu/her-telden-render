@@ -1,0 +1,43 @@
+# Bu iş akışı herkese açık depoda ÇALIŞIR (GitHub Actions dakikaları ücretsiz); kod ve veri özel
+# her-telden-otomasyon deposundan OTOMASYON_TOKEN ile çekilir. Bu depoda gizli bilgi yoktur.
+name: Trend tarama (yalniz okuma)
+
+on:
+  workflow_dispatch:
+
+concurrency:
+  group: yayin
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  TZ: Europe/Istanbul
+  GH_REPO: fatihemincakiroglu/her-telden-otomasyon   # gh komutları (video Release'leri) özel depoda
+  HT_VERI_REPO: fatihemincakiroglu/her-telden-otomasyon
+  HT_IS_REPO: ${{ github.repository }}
+
+jobs:
+  trend:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: fatihemincakiroglu/her-telden-otomasyon
+          token: ${{ secrets.OTOMASYON_TOKEN }}
+      - uses: ./.github/actions/hazirlik
+      - name: Trend Shorts tara (paylasim/mail yok)
+        env:
+          KASA_ANAHTARI: ${{ secrets.KASA_ANAHTARI }}
+          YT_TOKEN: ${{ secrets.YT_TOKEN }}
+          AYARLAR: ${{ secrets.AYARLAR }}
+        run: |
+          python kasa_ac_kapat.py ac
+          python trend.py
+          python kasa_ac_kapat.py kapat
+          python -c "import json;d=json.load(open('rapor/trend_son.json'));[print(v['saatlik'],'/sa |',v['format'],'|',v['baslik'][:70]) for v in d['videolar']]"
+      - name: Sonuclari kaydet
+        if: always()
+        run: bash .github/kaydet.sh "trend tarama"
